@@ -58,9 +58,12 @@ entity MenuMode {
 rule SetApplicationEnabled {
     when: SetEnabled(enabled: Boolean)
 
-    ensures: Settings.enabled = enabled
-    ensures: if enabled then GlobalMouseEventTap.started
-    ensures: if !enabled then GlobalMouseEventTap.stopped
+    ensures: if enabled AND AccessibilityState.status = allowed then
+                GlobalMouseEventTap.started
+    ensures: if enabled AND AccessibilityState.status = not_allowed then
+                UserPrompted(for_accessibility_permission)
+    ensures: if !enabled then
+                GlobalMouseEventTap.stopped
 }
 
 -- Toggle between triggering on mouse down vs. mouse up

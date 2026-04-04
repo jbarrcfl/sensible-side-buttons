@@ -347,7 +347,14 @@ typedef NS_ENUM(NSInteger, MenuItem) {
 }
 
 -(void) enabledToggle:(id)sender {
-    [self startTap:self.tap == NULL];
+    BOOL shouldStart = self.tap == NULL;
+    [self startTap:shouldStart];
+
+    // If tap creation failed, prompt for accessibility permission
+    if (shouldStart && self.tap == NULL) {
+        [self updateMenuMode:YES];
+    }
+
     [self refreshSettings];
 }
 
