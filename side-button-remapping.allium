@@ -54,15 +54,17 @@ entity MenuMode {
 -- TRANSITIONS
 -- ============================================================================
 
--- Enable or disable the global mouse event tap
-rule SetApplicationEnabled {
-    when: SetEnabled(enabled: Boolean)
+-- Toggle the global mouse event tap on/off
+rule ToggleApplicationEnabled {
+    when: UserToggledEnabled
 
-    ensures: if enabled AND AccessibilityState.status = allowed then
+    let new_enabled = !Settings.enabled
+
+    ensures: if new_enabled AND AccessibilityState.status = allowed then
                 GlobalMouseEventTap.started
-    ensures: if enabled AND AccessibilityState.status = not_allowed then
+    ensures: if new_enabled AND AccessibilityState.status = not_allowed then
                 UserPrompted(for_accessibility_permission)
-    ensures: if !enabled then
+    ensures: if !new_enabled then
                 GlobalMouseEventTap.stopped
 }
 
