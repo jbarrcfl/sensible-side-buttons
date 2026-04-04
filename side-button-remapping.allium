@@ -131,7 +131,7 @@ rule SwipeGenerated {
 
 -- Check and update accessibility permission status
 rule CheckAccessibilityPermission {
-    when: ApplicationStarting OR MenuWillOpen
+    when: ApplicationStarting OR MenuWillOpen OR UserClickedAccessibilityLink
 
     let has_access = AccessibilityFramework.hasPermission
 
