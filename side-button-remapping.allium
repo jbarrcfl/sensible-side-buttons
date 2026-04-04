@@ -26,9 +26,12 @@ entity MouseButton {
 -- Gesture direction for multi-touch swipe events
 entity SwipeGesture {
     direction: up | down | left | right
+}
 
-    -- Swipe events are composed of two phase events
+-- Swipe phase event: macOS gesture API requires separate begin and end events
+entity SwipePhaseEvent {
     gesture_phase: begin | end
+    direction: up | down | left | right  -- Only present in end-phase event
 }
 
 -- User settings persisted across launches
@@ -115,14 +118,15 @@ rule SideButtonPressed {
 rule SwipeGenerated {
     when: SwipeGesture.created(direction)
 
-    -- Swipe events require two phases: begin and end
-    ensures: SwipeEvent.created(
-        direction: direction,
+    -- macOS gesture API requires two phase events
+    -- Begin phase signals start of gesture (no direction)
+    -- End phase carries the direction and completes the gesture
+    ensures: SwipePhaseEvent.created(
         gesture_phase: begin
     )
-    ensures: SwipeEvent.created(
-        direction: direction,
-        gesture_phase: end
+    ensures: SwipePhaseEvent.created(
+        gesture_phase: end,
+        direction: direction
     )
 
     -- Original mouse event is consumed
@@ -200,10 +204,10 @@ external interface GlobalMouseEventTap {
     constraint: requires Accessibility permission to function
 }
 
--- Swipe events must be synthesized with proper timing
-external interface SwipeEvent {
-    direction: up | down | left | right
+-- Swipe phase events must be synthesized with proper timing
+external interface SwipePhaseEvent {
     gesture_phase: begin | end
+    direction: up | down | left | right  -- Only required in end-phase
 }
 
 -- Persistent configuration store
