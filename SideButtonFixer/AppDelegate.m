@@ -39,23 +39,23 @@ static void SBFFakeSwipe(TLInfoSwipeDirection dir) {
 static CGEventRef SBFMouseCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
     int64_t number = CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber);
     BOOL down = (CGEventGetType(event) == kCGEventOtherMouseDown);
-    
+
     BOOL mouseDown = [[NSUserDefaults standardUserDefaults] boolForKey:@"SBFMouseDown"];
     BOOL swapButtons = [[NSUserDefaults standardUserDefaults] boolForKey:@"SBFSwapButtons"];
-    
+
     if (number == (swapButtons ? 4 : 3)) {
         if ((mouseDown && down) || (!mouseDown && !down)) {
             SBFFakeSwipe(kTLInfoSwipeLeft);
+            return NULL;  // Consume event: swipe was generated
         }
-        
-        return NULL;
+        return event;  // Pass through: phase doesn't match trigger mode
     }
     else if (number == (swapButtons ? 3 : 4)) {
         if ((mouseDown && down) || (!mouseDown && !down)) {
             SBFFakeSwipe(kTLInfoSwipeRight);
+            return NULL;  // Consume event: swipe was generated
         }
-        
-        return NULL;
+        return event;  // Pass through: phase doesn't match trigger mode
     }
     else {
         return event;
