@@ -1,0 +1,251 @@
+-- allium: 3
+-- side-button-remapping.allium
+--
+-- SensibleSideButtons: macOS side button to multi-touch gesture remapping
+--
+-- Scope: Side button event interception and gesture synthesis
+-- Includes: Button event handling, swipe generation, user settings, accessibility checks
+-- Excludes:
+--   - UI layout and rendering (status bar, menu construction)
+--   - URL navigation and external link handling
+--   - macOS version compatibility checks (implementation detail)
+
+
+-- ============================================================================
+-- ENTITIES
+-- ============================================================================
+
+-- Side button identity. Buttons 3 and 4 are the navigation buttons on mice.
+entity MouseButton {
+    id: 3 | 4
+
+    -- Logical identity independent of swap configuration
+    logicalButton: side_button_left | side_button_right
+}
+
+-- Gesture direction for multi-touch swipe events
+entity SwipeGesture {
+    direction: up | down | left | right
+
+    -- Swipe events are composed of two phase events
+    gesture_phase: begin | end
+}
+
+-- User settings persisted across launches
+entity Settings {
+    enabled: Boolean
+    trigger_on_mouse_down: Boolean
+    swap_buttons: Boolean
+    has_donated: Boolean
+}
+
+-- Application permission state
+entity AccessibilityState {
+    status: allowed | not_allowed
+}
+
+-- Menu display mode driven by permissions and user settings
+entity MenuMode {
+    mode: accessibility_warning | donation_prompt | normal
+}
+
+
+-- ============================================================================
+-- TRANSITIONS
+-- ============================================================================
+
+-- Enable or disable the global mouse event tap
+rule SetApplicationEnabled {
+    when: SetEnabled(enabled: Boolean)
+
+    ensures: Settings.enabled = enabled
+    ensures: if enabled then GlobalMouseEventTap.started
+    ensures: if !enabled then GlobalMouseEventTap.stopped
+}
+
+-- Toggle between triggering on mouse down vs. mouse up
+rule SetTriggerMode {
+    when: SetTriggerOnMouseDown(enabled: Boolean)
+
+    ensures: Settings.trigger_on_mouse_down = enabled
+}
+
+-- Swap left and right side button mappings
+rule SetButtonSwap {
+    when: SetSwapButtons(enabled: Boolean)
+
+    ensures: Settings.swap_buttons = enabled
+}
+
+-- Record that user has donated
+rule MarkUserDonated {
+    when: UserClickedDonationLink
+
+    ensures: Settings.has_donated = true
+    ensures: MenuMode.mode = normal
+}
+
+-- Intercept side button press/release from global HID tap
+rule SideButtonPressed {
+    when: MouseButtonEvent(button: MouseButton, phase: down | up)
+
+    requires: Settings.enabled = true
+    requires:
+        (phase = down AND Settings.trigger_on_mouse_down = true) OR
+        (phase = up AND Settings.trigger_on_mouse_down = false)
+
+    let logical_button =
+        if Settings.swap_buttons then
+            (button.id = 3 ? side_button_right : side_button_left)
+        else
+            (button.id = 3 ? side_button_left : side_button_right)
+
+    ensures: if logical_button = side_button_left then
+                SwipeGesture.created(direction: left)
+    ensures: if logical_button = side_button_right then
+                SwipeGesture.created(direction: right)
+}
+
+-- Generate multi-touch swipe event from gesture
+rule SwipeGenerated {
+    when: SwipeGesture.created(direction)
+
+    -- Swipe events require two phases: begin and end
+    ensures: SwipeEvent.created(
+        direction: direction,
+        gesture_phase: begin
+    )
+    ensures: SwipeEvent.created(
+        direction: direction,
+        gesture_phase: end
+    )
+
+    -- Original mouse event is consumed
+    ensures: MouseButtonEvent.consumed
+}
+
+-- Check and update accessibility permission status
+rule CheckAccessibilityPermission {
+    when: ApplicationStarting OR MenuWillOpen
+
+    let has_access = AccessibilityFramework.hasPermission
+
+    ensures: AccessibilityState.status =
+        (has_access ? allowed : not_allowed)
+
+    ensures: UpdateMenuMode
+}
+
+-- Compute display mode from permissions and user state
+rule UpdateMenuMode {
+    when: AccessibilityState.status changed OR Settings.has_donated changed
+
+    ensures: MenuMode.mode =
+        if AccessibilityState.status = not_allowed then
+            accessibility_warning
+        else if Settings.has_donated = false then
+            donation_prompt
+        else
+            normal
+}
+
+-- Hide status bar icon
+rule HideStatusBarIcon {
+    when: UserClickedHideMenubarIcon
+
+    ensures: StatusBarIcon.visibility = hidden
+    -- Icon reappears only on next application launch
+}
+
+-- Relaunch the application to restore visibility
+rule ReshowStatusBarIcon {
+    when: ApplicationStarting
+
+    ensures: StatusBarIcon.visibility = visible
+}
+
+-- Quit the application
+rule QuitApplication {
+    when: UserClickedQuit
+
+    ensures: Application.terminated
+}
+
+-- Restore settings on launch
+rule RestoreApplicationState {
+    when: ApplicationStarting
+
+    requires: Settings exists and persisted
+
+    ensures: if Settings.enabled = true then
+                GlobalMouseEventTap.started
+    ensures: MenuMode updated from Settings and permissions
+}
+
+
+-- ============================================================================
+-- CONTRACTS (external integrations)
+-- ============================================================================
+
+-- Global HID event tap for system-wide mouse interception
+external interface GlobalMouseEventTap {
+    started: Boolean
+    stopped: Boolean
+
+    constraint: At most one tap can be active system-wide
+    constraint: requires Accessibility permission to function
+}
+
+-- Swipe events must be synthesized with proper timing
+external interface SwipeEvent {
+    direction: up | down | left | right
+    gesture_phase: begin | end
+}
+
+-- Persistent configuration store
+external interface PersistentSettings {
+    enabled: boolean
+    trigger_on_mouse_down: boolean
+    swap_buttons: boolean
+    has_donated: boolean
+
+    constraint: survives application restarts
+}
+
+-- macOS Accessibility framework
+external interface AccessibilityFramework {
+    hasPermission: Boolean
+
+    constraint: requires user to whitelist app in System Preferences
+    constraint: permission can be revoked at runtime
+}
+
+-- Status bar menu item visibility
+external interface StatusBarIcon {
+    visibility: visible | hidden
+
+    constraint: hidden state persists until next application launch
+}
+
+
+-- ============================================================================
+-- INVARIANTS
+-- ============================================================================
+
+-- Event tap can only be active if settings allow it
+invariant: GlobalMouseEventTap.started = true → Settings.enabled = true
+
+-- Swipe direction must map to a configured button
+invariant: SwipeGesture.direction ∈ {left, right}
+
+-- Menu mode must reflect current permission state
+invariant:
+    if AccessibilityState.status = not_allowed then
+        MenuMode.mode = accessibility_warning
+    else if Settings.has_donated = false then
+        MenuMode.mode = donation_prompt
+    else
+        MenuMode.mode = normal
+
+-- Settings are always persisted after modification
+invariant: ∀ field ∈ Settings: field change → persisted(field)
