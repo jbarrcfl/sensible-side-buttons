@@ -154,12 +154,11 @@ rule HideStatusBarIcon {
     when: UserClickedHideMenubarIcon
 
     ensures: StatusBarIcon.visibility = hidden
-    -- Icon reappears only on next application launch
 }
 
--- Relaunch the application to restore visibility
-rule ReshowStatusBarIcon {
-    when: ApplicationStarting
+-- Restore visibility when application is reopened while running
+rule ReshowStatusBarIconOnReopen {
+    when: ApplicationReopened
 
     ensures: StatusBarIcon.visibility = visible
 }
